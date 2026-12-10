@@ -1,1 +1,402 @@
 
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dare2Fit Gym Manager</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#101114;color:#f5f5f5;font:15px Arial,sans-serif}
+header{padding:18px 20px;background:#1b1c21;border-bottom:2px solid #ed3838;display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{margin:0;color:#ff4545;font-size:24px}
+main{max-width:1100px;margin:auto;padding:18px}
+.muted{color:#aaa}
+.panel,.stat{background:#1b1c21;border:1px solid #333;border-radius:12px;padding:16px;margin:12px 0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.stat small{color:#aaa}
+.stat h2{margin:9px 0;font-size:25px}
+button{background:#ed3838;color:#fff;border:0;border-radius:8px;padding:11px 14px;font-weight:bold;cursor:pointer}
+button.secondary{background:#3a3c44}
+button:disabled{opacity:.5}
+input,select{width:100%;padding:12px;margin:6px 0 12px;background:#202229;color:#fff;border:1px solid #454750;border-radius:7px}
+label{font-size:13px;color:#bbb}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1}
+.toolbar{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbar input{max-width:240px}
+table{width:100%;border-collapse:collapse;min-width:700px}
+th,td{text-align:left;padding:12px;border-bottom:1px solid #383838;font-size:13px}
+th{color:#aaa}
+.tablewrap{overflow-x:auto}
+.actions{display:flex;gap:5px;flex-wrap:wrap}
+.actions button{padding:7px 9px;font-size:11px}
+.good{color:#5be0a0}
+.bad{color:#ff8585}
+.hidden{display:none!important}
+#login{max-width:420px;margin:8vh auto}
+.notice{padding:10px;border-radius:8px;background:#292b32;margin:10px 0;color:#ddd}
+.modal{display:none;position:fixed;inset:0;background:#000b;align-items:center;justify-content:center;padding:15px}
+.modal.show{display:flex}
+.modal form{background:#202229;padding:20px;border-radius:14px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
+.pill{font-size:12px;padding:5px 9px;border-radius:20px;background:#34363e;color:#eee}
+@media(max-width:650px){.stats{grid-template-columns:repeat(2,1fr)}main{padding:12px}header{padding:15px}}
+</style>
+</head>
+<body>
+
+<header>
+<div>
+<h1>DARE2FIT</h1>
+<small class="muted">GYM MANAGEMENT SYSTEM</small>
+</div>
+<div class="row" style="flex:0;min-width:max-content">
+<span id="role" class="pill hidden"></span>
+<button id="logout" class="secondary hidden" onclick="logout()">Log out</button>
+</div>
+</header>
+
+<main>
+<section id="login" class="panel">
+<h2>Welcome to Dare2Fit</h2>
+<p class="muted">Sign in with your gym account.</p>
+<form id="loginForm">
+<label>Email</label>
+<input name="email" type="email" autocomplete="username" required>
+<label>Password</label>
+<input name="password" type="password" autocomplete="current-password" required>
+<button type="submit" style="width:100%">Sign in</button>
+</form>
+<div id="loginMsg" class="notice">Use the email and password you created in Supabase Authentication.</div>
+</section>
+
+<section id="app" class="hidden">
+<div class="toolbar">
+<div>
+<h2 style="margin-bottom:4px">Dashboard</h2>
+<span class="muted">Manage members and membership fees.</span>
+</div>
+<button onclick="openMember()">+ Add Member</button>
+</div>
+
+<div class="stats">
+<div class="stat"><small>Total Members</small><h2 id="total">0</h2></div>
+<div class="stat"><small>Active Members</small><h2 id="active">0</h2></div>
+<div class="stat"><small>Fees due / overdue</small><h2 id="due">0</h2></div>
+<div class="stat"><small>Payments this month</small><h2 id="collection">₹0</h2></div>
+</div>
+
+<section class="panel">
+<div class="toolbar">
+<h3>Members</h3>
+<input id="search" placeholder="Search name or phone" oninput="renderMembers()">
+</div>
+<div class="tablewrap">
+<table>
+<thead>
+<tr>
+<th>NAME</th><th>PHONE</th><th>PLAN</th><th>FEE</th><th>DUE DATE</th><th>STATUS</th><th>ACTIONS</th>
+</tr>
+</thead>
+<tbody id="memberRows"></tbody>
+</table>
+</div>
+<p id="empty" class="muted">No members registered yet.</p>
+</section>
+
+<section class="panel">
+<h3>Recent payments</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>MEMBER</th><th>AMOUNT</th><th>DATE</th><th>METHOD</th></tr></thead>
+<tbody id="paymentRows"></tbody>
+</table>
+</div>
+<p id="paymentEmpty" class="muted">No payments recorded yet.</p>
+</section>
+
+<p class="muted" style="font-size:12px">Dare2Fit • Train Hard. Stay Consistent.</p>
+</section>
+</main>
+
+<div id="memberModal" class="modal">
+<form id="memberForm">
+<h2 id="memberTitle">Add Member</h2>
+<label>Full name</label>
+<input name="name" required>
+<label>Phone / WhatsApp number</label>
+<input name="phone" required>
+<label>Membership plan</label>
+<select name="plan">
+<option>Monthly</option>
+<option>Quarterly</option>
+<option>Half-yearly</option>
+<option>Yearly</option>
+</select>
+<label>Fee (₹)</label>
+<input name="fee" type="number" min="0" required>
+<label>Joining date</label>
+<input name="joined" type="date" required>
+<label>Next fee due date</label>
+<input name="due" type="date" required>
+<div class="row">
+<button type="submit">Save member</button>
+<button type="button" class="secondary" onclick="closeMember()">Cancel</button>
+</div>
+</form>
+</div>
+
+<script>
+const SUPABASE_URL="https://cqsmufrllkxkavskiwlb.supabase.co";
+const SUPABASE_KEY="sb_publishable_cbkzONS_MzjztlaPHMd2hA_sFaPLhFR";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let currentUser=null,currentRole="staff",members=[],payments=[],editingId=null;
+const $=id=>document.getElementById(id);
+const today=()=>new Date().toLocaleDateString("en-CA");
+const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function status(m){
+return m.due<today()?"Overdue":m.due===today()?"Due today":"Active";
+}
+
+function months(plan){
+return plan==="Quarterly"?3:plan==="Half-yearly"?6:plan==="Yearly"?12:1;
+}
+
+async function loadApp(){
+const {data:{user},error}=await db.auth.getUser();
+if(error||!user){showLogin();return;}
+currentUser=user;
+
+const {data:profile,error:pe}=await db.from("profiles")
+.select("full_name,role").eq("id",user.id).single();
+
+if(pe){
+alert("Could not load your profile: "+pe.message);
+showLogin();
+return;
+}
+
+currentRole=profile.role||"staff";
+$("role").textContent=currentRole==="owner"?"ADMIN":"STAFF";
+$("role").classList.remove("hidden");
+$("logout").classList.remove("hidden");
+$("login").classList.add("hidden");
+$("app").classList.remove("hidden");
+await refresh();
+}
+
+function showLogin(){
+$("login").classList.remove("hidden");
+$("app").classList.add("hidden");
+$("role").classList.add("hidden");
+$("logout").classList.add("hidden");
+}
+
+async function refresh(){
+const [mr,pr]=await Promise.all([
+db.from("members").select("*").order("created_at",{ascending:false}),
+db.from("payments").select("id,member_id,amount,paid_on,payment_method").order("paid_on",{ascending:false}).limit(30)
+]);
+
+if(mr.error){alert("Members could not load: "+mr.error.message);return;}
+if(pr.error){alert("Payments could not load: "+pr.error.message);return;}
+
+members=mr.data||[];
+payments=pr.data||[];
+renderMembers();
+renderPayments();
+
+$("total").textContent=members.length;
+$("active").textContent=members.filter(m=>m.due>=today()).length;
+$("due").textContent=members.filter(m=>m.due<=today()).length;
+
+const month=today().slice(0,7);
+$("collection").textContent=money(
+payments.filter(p=>String(p.paid_on).startsWith(month))
+.reduce((s,p)=>s+Number(p.amount),0)
+);
+}
+
+function renderMembers(){
+const q=$("search").value.toLowerCase();
+const list=members.filter(m=>(m.name+" "+m.phone).toLowerCase().includes(q));
+
+$("memberRows").innerHTML=list.map(m=>{
+const st=status(m);
+return `<tr>
+<td><b>${esc(m.name)}</b></td>
+<td>${esc(m.phone)}</td>
+<td>${esc(m.plan)}</td>
+<td>${money(m.fee)}</td>
+<td>${esc(m.due)}</td>
+<td class="${st==="Active"?"good":"bad"}">${st}</td>
+<td><div class="actions">
+<button onclick="openMember('${m.id}')">Edit</button>
+<button onclick="sendWhatsApp('${m.id}')">WhatsApp</button>
+<button onclick="recordPayment('${m.id}')">Paid</button>
+${currentRole==="owner"?`<button class="secondary" onclick="deleteMember('${m.id}')">Delete</button>`:""}
+</div></td>
+</tr>`;
+}).join("");
+
+$("empty").classList.toggle("hidden",list.length>0);
+}
+
+function renderPayments(){
+const names=Object.fromEntries(members.map(m=>[m.id,m.name]));
+$("paymentRows").innerHTML=payments.slice(0,12).map(p=>`
+<tr>
+<td>${esc(names[p.member_id]||"Member")}</td>
+<td>${money(p.amount)}</td>
+<td>${esc(p.paid_on)}</td>
+<td>${esc(p.payment_method||"Cash")}</td>
+</tr>`).join("");
+
+$("paymentEmpty").classList.toggle("hidden",payments.length>0);
+}
+
+function openMember(id=null){
+editingId=id;
+const f=$("memberForm");
+f.reset();
+$("memberTitle").textContent=id?"Edit member":"Add member";
+
+if(id){
+const m=members.find(x=>x.id===id);
+for(const k of ["name","phone","plan","fee","joined","due"])
+f.elements[k].value=m[k]||"";
+}else{
+f.elements.joined.value=today();
+let d=new Date();
+d.setMonth(d.getMonth()+1);
+f.elements.due.value=d.toLocaleDateString("en-CA");
+}
+$("memberModal").classList.add("show");
+}
+
+function closeMember(){
+$("memberModal").classList.remove("show");
+}
+
+$("memberForm").addEventListener("submit",async e=>{
+e.preventDefault();
+const f=new FormData(e.target);
+const item=Object.fromEntries(f.entries());
+item.fee=Number(item.fee);
+
+let result;
+if(editingId){
+result=await db.from("members").update(item).eq("id",editingId);
+}else{
+result=await db.from("members").insert({...item,created_by:currentUser.id});
+}
+
+if(result.error){
+alert("Could not save member: "+result.error.message);
+return;
+}
+
+closeMember();
+await refresh();
+});
+
+async function recordPayment(id){
+const m=members.find(x=>x.id===id);
+const raw=prompt("Payment amount received (₹):",String(m.fee));
+if(raw===null)return;
+
+const amount=Number(raw);
+if(!Number.isFinite(amount)||amount<=0){
+alert("Enter a valid amount.");
+return;
+}
+
+const method=(prompt("Payment method (Cash / UPI / Card):","Cash")||"Cash").trim();
+
+const {error}=await db.from("payments").insert({
+member_id:id,
+amount,
+paid_on:today(),
+payment_method:method,
+created_by:currentUser.id
+});
+
+if(error){
+alert("Payment could not be saved: "+error.message);
+return;
+}
+
+const base=m.due>=today()?new Date(m.due+"T12:00:00"):new Date(today()+"T12:00:00");
+base.setMonth(base.getMonth()+months(m.plan));
+const due=base.toLocaleDateString("en-CA");
+
+const update=await db.from("members").update({due}).eq("id",id);
+if(update.error){
+alert("Payment saved, but due date could not be updated: "+update.error.message);
+}
+await refresh();
+}
+
+function sendWhatsApp(id){
+const m=members.find(x=>x.id===id);
+let phone=m.phone.replace(/\D/g,"");
+if(phone.length===10)phone="91"+phone;
+
+const msg=encodeURIComponent(
+`Hello ${m.name}, your Dare2Fit gym membership fee of ${money(m.fee)} is due on ${m.due}. Please renew your membership. Thank you!`
+);
+
+window.open("https://wa.me/"+phone+"?text="+msg,"_blank");
+}
+
+async function deleteMember(id){
+if(currentRole!=="owner")return;
+
+if(!confirm("Delete this member? Their payment history may also be affected."))return;
+
+const {error}=await db.from("members").delete().eq("id",id);
+if(error){
+alert("Could not delete member: "+error.message);
+return;
+}
+await refresh();
+}
+
+async function logout(){
+await db.auth.signOut();
+currentUser=null;
+showLogin();
+}
+
+$("loginForm").addEventListener("submit",async e=>{
+e.preventDefault();
+const f=new FormData(e.target);
+$("loginMsg").textContent="Signing in…";
+
+const {error}=await db.auth.signInWithPassword({
+email:f.get("email"),
+password:f.get("password")
+});
+
+if(error){
+$("loginMsg").textContent="Sign-in failed: "+error.message;
+return;
+}
+
+await loadApp();
+});
+
+db.auth.onAuthStateChange((_event,session)=>{
+if(!session)showLogin();
+});
+
+loadApp();
+</script>
+</body>
+</html>
+
